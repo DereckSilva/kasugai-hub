@@ -3,6 +3,9 @@ name: Laravel Testes
 on:
   pull_request:
     branches: [ "main" ]
+  # Também roda após o merge: o docker-publish.yml exige que o commit da tag tenha passado aqui.
+  push:
+    branches: [ "main" ]
 
 jobs:
   laravel-tests:
@@ -15,6 +18,11 @@ jobs:
         php-version: '8.4'
         coverage: pcov
     - uses: actions/checkout@v4
+    - name: Setup Node 24 (mesma versão do container de desenvolvimento)
+      uses: actions/setup-node@v4
+      with:
+        node-version: '24'
+        cache: npm
     - name: Copy .env
       run: php -r "file_exists('.env') || copy('.env.example', '.env');"
     - name: Install Dependencies

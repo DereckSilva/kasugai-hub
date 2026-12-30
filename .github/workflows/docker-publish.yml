@@ -1,0 +1,127 @@
+name: Publicar imagem no Docker Hub
+
+# Dispara quando uma tag de versão é criada (ex.: v1.0, v1.2.3). O nome da tag vira
+# a versão da imagem. Antes de publicar, confere se o commit da tag está na main e se
+# o laravel-tests passou nesse commit (ele roda em cada push na main).
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+  checks: read
+
+concurrency:
+  group: docker-publish-${{ github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  # usuário do Docker Hub / projeto
+  IMAGE: derecksilva/kasugai-hub
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Validar o formato da tag
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+(\.[0-9]+)?$'; then
+            echo "::error::A tag \"$TAG\" não segue o formato vMAJOR.MINOR ou vMAJOR.MINOR.PATCH (ex.: v1.0, v1.2.3)."
+            exit 1
+          fi
+
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Copiar o código da tag
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Conferir se o commit está na main
+        id: commit
+        run: |
+          sha=$(git rev-parse HEAD)
+          git fetch --no-tags origin main
+
+          if ! git merge-base --is-ancestor "$sha" origin/main; then
+            echo "::error::O commit ${sha} da tag não está na main. Crie a tag a partir da main."
+            exit 1
+          fi
+
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+          echo "short_sha=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Conferir se o laravel-tests passou nesse commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.commit.outputs.sha }}
+        run: |
+          # Se a tag for criada logo após o merge, os testes podem ainda estar rodando: espera até 15 min.
+          for _ in $(seq 1 30); do
+            result=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${SHA}/check-runs?check_name=laravel-tests" \
+              --jq '.check_runs
+                | if length == 0 then ""
+                  elif any(.[]; .conclusion == "success") then "completed success"
+                  elif any(.[]; .status != "completed") then "pending"
+                  else "completed \(.[0].conclusion)"
+                  end')
+
+            case "$result" in
+              "completed success")
+                echo "laravel-tests passou no commit ${SHA}."
+                exit 0
+                ;;
+              completed*)
+                echo "::error::O laravel-tests não passou no commit ${SHA} (${result#completed })."
+                exit 1
+                ;;
+              "")
+                echo "::error::Nenhuma execução do laravel-tests encontrada para o commit ${SHA}."
+                exit 1
+                ;;
+              *)
+                echo "laravel-tests ainda em andamento; nova verificação em 30 s."
+                sleep 30
+                ;;
+            esac
+          done
+
+          echo "::error::O laravel-tests não terminou em 15 minutos."
+          exit 1
+
+      - name: Preparar o Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Autenticar no Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.USERNAME_DOCKERHUB }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Montar e enviar a imagem
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ steps.version.outputs.version }}
+            ${{ env.IMAGE }}:${{ steps.commit.outputs.short_sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ steps.commit.outputs.sha }}
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Resumo
+        run: |
+          {
+            echo "Imagem publicada:"
+            echo "- \`${IMAGE}:${{ steps.version.outputs.version }}\`"
+            echo "- \`${IMAGE}:${{ steps.commit.outputs.short_sha }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
