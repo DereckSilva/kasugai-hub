@@ -25,5 +25,7 @@ jobs:
       run: chmod -R 777 storage bootstrap/cache
     - name: Run build npm
       run: npm ci && npm run build
+    - name: Execute front-end tests (Jest + React Testing Library)
+      run: npm test
     - name: Execute tests (Unit and Feature tests) via PHPUnit/Pest
       run: php artisan test --coverage --min=70 # parcial devido a configuração do redis ainda pendente
