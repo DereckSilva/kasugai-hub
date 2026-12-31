@@ -17,6 +17,21 @@ Base: os PNGs desta pasta. Este arquivo registra o que falta nos protótipos, co
 - **Senha forte (#47):** `App\Rules\StrongPassword`, com pelo menos 8 caracteres, 1 letra maiúscula, 1 número e 1 símbolo, e uma mensagem para cada exigência que faltar.
 - **Máscaras:** CNPJ e telefone formatados enquanto são digitados (`resources/js/lib/masks.js`).
 
+## O que já foi aplicado (31/12/2026)
+
+- **Tabelas e models em inglês:** `companies` (`Company`), `clients` (`Client`), `client_pre_registrations` (`ClientPreRegistration`), `notifications` e `service_orders` (`ServiceOrder`).
+  - `Company`: name, cnpj e email (únicos), email_verified_at, password.
+  - `Client`: name, email e phone (únicos), phone_verified_at, first_access_completed_at, password. Um registro por pessoa, ligado às empresas pelas ordens.
+  - `ClientPreRegistration`: name, email, phone, único por (phone, email). Um registro por pessoa, mesmo com ordens de empresas diferentes.
+  - `ServiceOrder` (base): company_id, client_id e client_pre_registration_id. Os dois últimos são opcionais e nunca preenchidos ao mesmo tempo (CHECK no PostgreSQL).
+- **Camadas:** Services (`CompanyService`, `ClientService`, `ClientPreRegistrationService`, `NotificationService`) e Repositories com contratos em `app/Repositories/Contracts`, bindings no `AppServiceProvider`, `BaseService` e `BaseRepository`.
+- **Cadastro da empresa (#43):** `GET/POST /empresa/cadastro` (`company.register`), com `CompanyRegisterRequest` (nome, CNPJ válido e único, e-mail obrigatório e único, senha forte e confirmação). Depois do cadastro volta para o login (`/`).
+- **Cadastro do cliente pela tela:** `GET/POST /cliente/cadastro` (`client.register`), com `ClientRegisterRequest` (nome, e-mail obrigatório e único, celular único, senha forte e confirmação). Volta para `/cliente/login`. O login do cliente ganhou o link "Criar conta".
+- **Pré-cadastro (sempre a partir de uma ordem):** `ClientPreRegistrationService::recipientFor()` decide o destinatário da ordem. Se o telefone é de um cliente com o mesmo e-mail, usa o cliente; senão, usa ou cria o pré-cadastro de (telefone, e-mail).
+- **Conclusão do pré-cadastro:** `ClientService::completePreRegistration()` (primeiro acesso, #48) e `ClientService::register()` (cadastro pela tela, quando há pré-cadastro com o mesmo telefone e e-mail). Na mesma transação: reúne as ordens do pré-cadastro, tira o vínculo, apaga o pré-cadastro, cria o cliente e liga as ordens a ele.
+- **Sessão por área:** guards `company` e `client` (sessão), sem o model `User`. O middleware recebe o guard: `user.session:company` e `user.session:client`, e manda quem não está logado para o login da área.
+- **Alertas do sistema:** `CompanyObserver` e `ClientObserver` enviam `AccountCreated` (canal `database`) no `created`; o pré-cadastro não envia nada. O `HandleInertiaRequests` compartilha em `notifications` os alertas do cliente nas páginas de `/cliente` e os da empresa nas demais, e o `SystemAlerts` (no `AppShell`) os exibe. "Dispensar" chama `PATCH /empresa/notificacoes/{id}/lida` ou `PATCH /cliente/notificacoes/{id}/lida`. O alerta aparece quando o login real existir.
+
 ## Decisões tomadas (29/12/2026)
 
 1. **Aprovação do orçamento (#58, #59):** ao criar o orçamento, a empresa marca o campo **"Precisa de peça?"**. Quando o cliente aprova, a ordem vai direto para **Aguardando peça** (se marcado) ou para **Em reparo** (se não marcado).
@@ -86,15 +101,19 @@ As issues #4, #5 e #6 ainda falam do projeto antigo (despesas, sino) e de Blade.
 
 ## Pendências (ajustar depois)
 
-1. **Autenticação de verdade (#45, #50):** hoje o `store` dos dois logins só valida e responde "O login ... ainda não está disponível". Falta o Service com o Repository, os models de empresa e cliente e os guards, o que depende do banco (#71).
-2. **Rotas protegidas (#11):** os logins ficam fora do grupo `user.session` de propósito, porque esse middleware manda quem não está logado para o login. As telas internas entram no grupo quando existirem.
-3. **Links sem tela ainda:** `/empresa/esqueci-senha` (#46), `/empresa/cadastro` (#43), `/cliente/esqueci-senha` (#51) e `/cliente/primeiro-acesso` (#48). Hoje respondem 404.
-4. **Limite de tentativas de login (#10).**
-5. **Logout (#12):** o `AppShell` já mostra "Sair" quando recebe `logoutHref`; falta a rota.
-6. **Idioma:** `APP_LOCALE=en`. As mensagens dos Form Requests e das regras estão em português, mas as regras padrão do Laravel ainda respondem em inglês. Trocar para `pt_BR` e publicar as traduções.
-7. **Senha forte (#47):** a issue pede também 1 letra minúscula. A regra aplicada segue o combinado em 30/12 (maiúscula, número e símbolo); atualizar a issue ou a regra.
-8. **Menu interno:** os links do `CompanyLayout` e do `ClientLayout` (`/empresa/ordens`, `/cliente/ordens` etc.) apontam para rotas que ainda não existem.
-9. **Responsivo:** o drawer do menu e o painel do login no celular não foram conferidos no navegador.
-10. **Funcionário responsável (#57):** continua aberta a decisão de onde informá-lo quando a aprovação leva direto a "Em reparo" (decisão 1).
-11. **Rodapé "Ambiente de demonstração":** ficou fora das telas até haver o texto real (#55).
-12. **Push:** as alterações de 29 e 30/12 estão commitadas na branch `desenvolvimento`, mas ainda não foram enviadas ao GitHub.
+1. **Rotas protegidas (#11):** os logins ficam fora dos grupos `user.session:company` e `user.session:client` de propósito, porque esse middleware manda quem não está logado para o login. As telas internas entram no grupo da sua área quando existirem.
+2. **Links sem tela ainda:** `/empresa/esqueci-senha` (#46), `/cliente/esqueci-senha` (#51) e `/cliente/primeiro-acesso` (#48). Hoje respondem 404.
+3. **Limite de tentativas de login (#10).**
+4. **Logout (#12):** o `AppShell` já mostra "Sair" quando recebe `logoutHref`; falta a rota.
+5. **Idioma:** `APP_LOCALE=en`. As mensagens dos Form Requests e das regras estão em português, mas as regras padrão do Laravel ainda respondem em inglês. Trocar para `pt_BR` e publicar as traduções.
+6. **Senha forte (#47):** a issue pede também 1 letra minúscula. A regra aplicada segue o combinado em 30/12 (maiúscula, número e símbolo); atualizar a issue ou a regra.
+7. **Menu interno:** os links do `CompanyLayout` e do `ClientLayout` (`/empresa/ordens`, `/cliente/ordens` etc.) apontam para rotas que ainda não existem.
+8. **Responsivo:** o drawer do menu e o painel do login no celular não foram conferidos no navegador.
+9. **Funcionário responsável (#57):** continua aberta a decisão de onde informá-lo quando a aprovação leva direto a "Em reparo" (decisão 1).
+10. **Rodapé "Ambiente de demonstração":** ficou fora das telas até haver o texto real (#55).
+11. **Envio de código (#44, #48, #51, #46):** criar o Service de envio por WhatsApp e por e-mail. A empresa e o cliente talvez usem os dois o código por WhatsApp (a decidir). Até lá, o cadastro cria a conta sem verificação (`email_verified_at` e `phone_verified_at` nulos).
+12. **Pré-cadastro por CSV:** criar um Service que extraia do upload em CSV os dados das ordens (pode haver várias linhas com o mesmo telefone e e-mail, para ordens ou empresas diferentes) e use o `ClientPreRegistrationService::recipientFor()` em cada uma, gerando um único pré-cadastro por pessoa.
+13. **Diferenciar os dados do cliente:** quando um pré-cadastro tem o telefone de um cliente existente com outro e-mail, o cliente decide quais dados valem no primeiro acesso ou no login. Falta a tela.
+14. **Campos da ordem de serviço (#53):** a tabela `service_orders` só tem a empresa e o destinatário. Decidir os próximos campos (aparelho, status fixos, etc.).
+15. **Login real (#45, #50):** hoje o `store` dos dois logins só valida. Falta autenticar nos guards `company` e `client`, com o Service e o Repository, depois que o banco estiver ligado (#71). Os alertas guardados no cadastro aparecem a partir daí.
+16. **Telas de cadastro para quem já está logado:** `/empresa/cadastro` e `/cliente/cadastro` ainda não redirecionam quem já tem sessão.

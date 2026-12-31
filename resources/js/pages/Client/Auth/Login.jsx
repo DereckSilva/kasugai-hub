@@ -76,6 +76,13 @@ export default function Login() {
                         Criar senha de acesso
                     </Link>
                 </p>
+
+                <p className="text-center text-sm text-ink-muted">
+                    Não tem conta?{' '}
+                    <Link href="/cliente/cadastro" className="font-semibold text-brand-600 hover:underline">
+                        Criar conta
+                    </Link>
+                </p>
             </form>
         </AuthLayout>
     );

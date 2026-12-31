@@ -13,6 +13,7 @@ export default function CompanyLayout({ title, breadcrumb, activeItem, company, 
     return (
         <AppShell
             title={title}
+            notificationsUrl="/empresa/notificacoes"
             breadcrumb={`Gestão de assistência / ${breadcrumb}`}
             topbarActions={
                 <Button variant="secondary" href="/empresa/avisos">

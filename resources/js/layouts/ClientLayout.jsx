@@ -7,6 +7,7 @@ export default function ClientLayout({ title, breadcrumb, activeItem = 'orders',
     return (
         <AppShell
             title={title}
+            notificationsUrl="/cliente/notificacoes"
             breadcrumb={`Minha assistência / ${breadcrumb}`}
             account={{ name: user.name, description: 'Área do cliente' }}
             navigation={clientNavigation}

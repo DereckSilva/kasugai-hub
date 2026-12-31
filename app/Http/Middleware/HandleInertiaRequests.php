@@ -2,11 +2,14 @@
 
 namespace App\Http\Middleware;
 
+use App\Services\NotificationService;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
 class HandleInertiaRequests extends Middleware
 {
+    public function __construct(private NotificationService $notificationService) {}
+
     /**
      * The root template that's loaded on the first page visit.
      *
@@ -37,7 +40,25 @@ class HandleInertiaRequests extends Middleware
     {
         return [
             ...parent::share($request),
-            //
+            'notifications' => fn (): array => $this->notificationsFor($request),
         ];
+    }
+
+    /**
+     * Alertas não lidos de quem está logado na área da página: o cliente nas
+     * páginas de /cliente, a empresa nas demais.
+     *
+     * @return list<array{id: string, title: string, message: string, created_at: string}>
+     */
+    private function notificationsFor(Request $request): array
+    {
+        $guard = $request->is('cliente', 'cliente/*') ? 'client' : 'company';
+        $notifiable = $request->user($guard);
+
+        if ($notifiable === null) {
+            return [];
+        }
+
+        return $this->notificationService->unreadAlertsFor($notifiable);
     }
 }
