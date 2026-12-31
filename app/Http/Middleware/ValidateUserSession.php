@@ -9,30 +9,41 @@ use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Valida a sessão do usuário autenticado no guard "web".
+ * Valida a sessão de quem está autenticado no guard da área: "company" (empresa)
+ * ou "client" (cliente). Uso: `user.session:company` e `user.session:client`.
  *
  * Esboço: a busca no Redis, a busca no banco e a gravação no Redis ainda não
  * estão implementadas. Ao implementar, mover essas operações para um Service
  * com o seu Repository, deixando no middleware apenas o fluxo e as respostas.
  *
  * Fluxo previsto:
- * 1. Sem usuário autenticado na sessão: redireciona para o login.
+ * 1. Sem login no guard: redireciona para o login da área.
  * 2. Sessão encontrada no Redis: segue a requisição.
- * 3. Não encontrada no Redis: busca o usuário no banco.
- * 4. Não encontrado no banco: encerra a sessão e volta para o login com o erro.
+ * 3. Não encontrada no Redis: busca a empresa ou o cliente no banco.
+ * 4. Não encontrado no banco: encerra a sessão e volta para o login da área com o erro.
  * 5. Encontrado no banco: grava a sessão no Redis e segue a requisição.
  */
 class ValidateUserSession
 {
     /**
+     * Rota de login de cada guard.
+     *
+     * @var array<string, string>
+     */
+    private const array LOGIN_ROUTES = [
+        'company' => 'login',
+        'client' => 'client.login',
+    ];
+
+    /**
      * Handle an incoming request.
      *
      * @param  Closure(Request): (Response)  $next
      */
-    public function handle(Request $request, Closure $next): Response
+    public function handle(Request $request, Closure $next, string $guard): Response
     {
-        if (! Auth::guard('web')->check()) {
-            return redirect()->route('login');
+        if (! Auth::guard($guard)->check()) {
+            return redirect()->route(self::LOGIN_ROUTES[$guard]);
         }
 
         if ($this->hasSessionInRedis($request)) {
@@ -40,7 +51,7 @@ class ValidateUserSession
         }
 
         if (! $this->userExistsInDatabase($request)) {
-            return $this->redirectToLoginWithError($request, __('Usuário não existe.'));
+            return $this->redirectToLoginWithError($request, $guard, __('Usuário não existe.'));
         }
 
         $this->storeSessionInRedis($request);
@@ -75,13 +86,13 @@ class ValidateUserSession
     /**
      * Encerra a sessão atual e volta para o login exibindo o erro.
      */
-    private function redirectToLoginWithError(Request $request, string $message): RedirectResponse
+    private function redirectToLoginWithError(Request $request, string $guard, string $message): RedirectResponse
     {
-        Auth::guard('web')->logout();
+        Auth::guard($guard)->logout();
 
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 
-        return redirect()->route('login')->withErrors(['user' => $message]);
+        return redirect()->route(self::LOGIN_ROUTES[$guard])->withErrors(['user' => $message]);
     }
 }

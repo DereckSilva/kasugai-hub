@@ -1,6 +1,7 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import Logo from '@/components/ui/Logo';
+import SystemAlerts from '@/components/ui/SystemAlerts';
 import { classNames } from '@/lib/classNames';
 
 function initialsOf(name) {
@@ -68,12 +69,18 @@ function Sidebar({ account, navigation, activeItem, user, onNavigate }) {
  * Estrutura das áreas internas (tema escuro): menu lateral e barra superior.
  * No celular o menu lateral vira um drawer aberto pelo botão da barra superior.
  */
-export default function AppShell({ title, breadcrumb, topbarActions, children, ...sidebarProps }) {
+export default function AppShell({ title, breadcrumb, topbarActions, notificationsUrl, children, ...sidebarProps }) {
     const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+    const { notifications } = usePage().props;
+
+    function dismissNotification(notificationId) {
+        router.patch(`${notificationsUrl}/${notificationId}/lida`, {}, { preserveScroll: true });
+    }
 
     return (
         <div data-theme="dark" className="min-h-screen bg-night-900 text-night-text lg:grid lg:grid-cols-[18rem_1fr]">
             <Head title={title} />
+            <SystemAlerts notifications={notifications} onDismiss={dismissNotification} />
 
             <aside className="hidden border-r border-night-700 lg:block">
                 <div className="sticky top-0 h-screen">
